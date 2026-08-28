@@ -424,7 +424,6 @@
             <button type="button" class="btn btn-dark ms-3 fw-bold shadow-sm" onclick="openSettingsModal()"><i class="fas fa-cogs"></i> Ayarlar</button>
             <button type="button" class="btn btn-info ms-2 fw-bold text-white shadow-sm" onclick="openNotesModal()"><i class="fas fa-sticky-note"></i> Notlar</button>
             <button type="button" class="btn btn-warning ms-3 fw-bold text-dark shadow-sm" onclick="donemKapat()"><i class="fas fa-calendar-check"></i> Yılı Devret</button>
-            <button type="button" class="btn btn-danger ms-2 fw-bold shadow-sm" onclick="resetData()"><i class="fas fa-trash-alt"></i> Sıfırla</button>
             <button type="button" class="btn btn-outline-dark ms-3 fw-bold shadow-sm" onclick="sistemdenCikisYap()"><i class="fas fa-sign-out-alt"></i> Çıkış</button>
         </div>
     </div>
@@ -3377,7 +3376,49 @@ function detectPaymentAnomalies(c) {
 
     function renderCancelledTable() {
         const tbody = document.getElementById("cancelledTableBody"); tbody.innerHTML = ""; 
-        cancelledInvoices.forEach(t => { let row = `<tr><td><strong class="text-secondary">${t.unvan}</strong></td><td class="text-muted">${t.tarih}</td><td><small>${t.aciklama}</small></td><td class="text-end text-danger fw-bold"><del>${formatMoney(t.tutar)}</del></td></tr>`; tbody.innerHTML += row; });
+        cancelledInvoices.forEach((t, index) => { 
+            let row = `<tr>
+                <td><strong class="text-secondary">${t.unvan}</strong></td>
+                <td class="text-muted">${t.tarih}</td>
+                <td><small>${t.aciklama}</small></td>
+                <td class="text-end text-danger fw-bold"><del>${formatMoney(t.tutar)} ₺</del></td>
+                <td class="text-center">
+                    <button class="btn btn-sm btn-outline-success py-0 px-2 shadow-sm fw-bold" onclick="restoreCancelledInvoice(${index})" title="Faturayı Kurtar / Geri Al">
+                        <i class="fas fa-undo"></i> Geri Al
+                    </button>
+                </td>
+            </tr>`; 
+            tbody.innerHTML += row; 
+        });
+    }
+
+    // YENİ: İptal Edilen Faturayı Geri Getirme (Kurtarma) Motoru
+    function restoreCancelledInvoice(index) {
+        if(!confirm("Bu faturayı kurtarmak (Cari hesaba tekrar borç olarak eklemek) istediğinize emin misiniz?")) return;
+        
+        let cancelledItem = cancelledInvoices[index];
+        let c = companies[cancelledItem.vkn];
+        
+        if(c) {
+            // Faturayı tekrar firmaya ekle
+            c.faturaTutar += cancelledItem.tutar;
+            c.hareketler.push({ 
+                id: generateId(), 
+                tur: "Fatura", 
+                tarih: cancelledItem.tarih, 
+                aciklama: cancelledItem.aciklama, 
+                tutar: cancelledItem.tutar, 
+                orjTutar: cancelledItem.tutar 
+            });
+            
+            // İptal listesinden çıkar
+            cancelledInvoices.splice(index, 1);
+            
+            updateAllViews();
+            logMessage("Fatura başarıyla kurtarıldı ve cari hesaba geri eklendi.", "success");
+        } else {
+            alert("HATA: Bu faturanın ait olduğu Cari Firma sistemde bulunamadı (Firma tamamen silinmiş olabilir)!");
+        }
     }
 
     function printEkstre() {
@@ -3850,20 +3891,6 @@ if (!isFatura) {
         reader.readAsText(file);
     }
 
-    // Tüm Verileri Sıfırlama (Çift Güvenlikli)
-    function resetData() {
-        if (confirm("DİKKAT! Tüm verileriniz (Cariler, Personeller, Ajanda vb.) SİLİNECEKTİR. Bu işlem geri alınamaz! Devam etmek istiyor musunuz?")) {
-            let secondConfirm = prompt("Kazara silmeleri önlemek için aşağıdaki kutuya büyük harflerle 'SİL' yazın:");
-            
-            if (secondConfirm === "SİL") {
-                resetLocalMemory(); // Mevcut tanımlı fonksiyonunla array/objeleri boşalt
-                updateAllViews(true); // Ekranları güncelle ve boş haliyle Buluta kaydet
-                alert("Sistem başarıyla fabrika ayarlarına döndürüldü.");
-            } else {
-                alert("İptal edildi. Verileriniz güvende.");
-            }
-        }
-    }
 
     // Banka Ekstresi Şablon İndirme
     function downloadBankaTemplate() {
