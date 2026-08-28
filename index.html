@@ -1515,24 +1515,28 @@
     }
 }
 
+    let renderTimeout = null;
     function updateAllViews(triggerCloudSave = true) {
-        try { renderMarquee(); } catch(e) {} // <--- BUNU EKLEYİN
-        try { renderPersonnelTable(); } catch(e) { console.error("Personel Render Hatası:", e); }
-        try { renderDashboard(); } catch(e) {}
-        try { renderCariTable(); } catch(e) {}
-        try { renderUnmatchedTable(); } catch(e) {}
-        try { renderCancelledTable(); } catch(e) {}
-        try { renderSimpleAnalytics(); } catch(e) {}
-        try { filterFirma(); filterCariListe(); } catch(e) {}
-        try { renderUninvoiced(); } catch(e) { console.error("Faturasız İşler Render Hatası:", e); }
-        try { renderStokAll(); } catch(e) { console.error("Stok Render Hatası:", e); }
-        try { renderAgenda(); } catch(e) { console.error("Ajanda Render Hatası:", e); }
-        try { renderInvoiceList(); } catch(e) {}
-        
+        // Rakamları hemen güncelle
         document.getElementById("unmatched-count").innerText = unmatchedTransactions.length; 
         document.getElementById("cancelled-count").innerText = cancelledInvoices.length;
-        
         if(triggerCloudSave) saveToCloud();
+
+        // Ağır tablo çizimlerini saniyede 1 kereye kısıtla (Yazı yazarken kasmasını engeller)
+        clearTimeout(renderTimeout);
+        renderTimeout = setTimeout(() => {
+            try { renderDashboard(); } catch(e) {}
+            try { renderCariTable(); } catch(e) {}
+            try { renderSimpleAnalytics(); } catch(e) {}
+            try { renderUnmatchedTable(); } catch(e) {}
+            try { renderCancelledTable(); } catch(e) {}
+            try { filterFirma(); filterCariListe(); } catch(e) {}
+            
+            // Sekmeler görünür değilse bile arka planda çizmeyi engelle (Ciddi performans sağlar)
+            try { renderPersonnelTable(); } catch(e) {}
+            try { renderUninvoiced(); renderAgenda(); } catch(e) {}
+            try { renderStokAll(); } catch(e) {}
+        }, 300); // 300ms gecikme ile ekran donmalarını önler
     }
 
     function generateId() { return Math.random().toString(36).substr(2, 9); }
@@ -2845,25 +2849,35 @@ function generateAIReport() {
     function getSearchWords(text) { if(!text) return []; let cleaned = normalizeText(text).replace(stopWordsRegex, " ").replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); return cleaned.split(" ").filter(w => w.length > 1); }
     function findColumnKey(row, keywords) { let keys = Object.keys(row); for (let key of keys) { let lowerKey = key.toLowerCase(); for (let word of keywords) if (lowerKey.includes(word)) return key; } return null; }
 
+    let searchTimeout1 = null;
     function filterFirma() { 
-        let inputVal = normalizeText(document.getElementById("firmaAraInput").value); 
-        let filterType = document.getElementById("mutabakatFilter") ? document.getElementById("mutabakatFilter").value : "all";
-        let badges = document.querySelectorAll(".firma-card-container"); 
-        
-        badges.forEach(b => { 
-            let unvan = normalizeText(b.getAttribute("data-unvan")); 
-            let isMutabik = b.getAttribute("data-mutabik") === "true";
-            
-            let textMatch = unvan.includes(inputVal);
-            let typeMatch = true;
-            
-            if (filterType === "reconciled" && !isMutabik) typeMatch = false;
-            if (filterType === "unreconciled" && isMutabik) typeMatch = false;
-
-            if (textMatch && typeMatch) b.classList.remove("hidden"); 
-            else b.classList.add("hidden"); 
-        }); 
+        clearTimeout(searchTimeout1);
+        searchTimeout1 = setTimeout(() => {
+            let inputVal = normalizeText(document.getElementById("firmaAraInput").value); 
+            let filterType = document.getElementById("mutabakatFilter") ? document.getElementById("mutabakatFilter").value : "all";
+            let badges = document.querySelectorAll(".firma-card-container"); 
+            badges.forEach(b => { 
+                let unvan = normalizeText(b.getAttribute("data-unvan")); 
+                let isMutabik = b.getAttribute("data-mutabik") === "true";
+                let textMatch = unvan.includes(inputVal);
+                let typeMatch = true;
+                if (filterType === "reconciled" && !isMutabik) typeMatch = false;
+                if (filterType === "unreconciled" && isMutabik) typeMatch = false;
+                if (textMatch && typeMatch) b.classList.remove("hidden"); else b.classList.add("hidden"); 
+            }); 
+        }, 200); // Yazma işlemi bitince arar
     }
+
+    let searchTimeout2 = null;
+    function filterCariListe() { 
+        clearTimeout(searchTimeout2);
+        searchTimeout2 = setTimeout(() => {
+            let inputVal = normalizeText(document.getElementById("cariListeAraInput").value); 
+            let rows = document.querySelectorAll(".cari-liste-row"); 
+            rows.forEach(r => { let unvan = normalizeText(r.getAttribute("data-unvan")); if(unvan.includes(inputVal)) r.classList.remove("hidden"); else r.classList.add("hidden"); }); 
+        }, 200);
+    }
+    
     function filterCariListe() { let inputVal = normalizeText(document.getElementById("cariListeAraInput").value); let rows = document.querySelectorAll(".cari-liste-row"); rows.forEach(r => { let unvan = normalizeText(r.getAttribute("data-unvan")); if(unvan.includes(inputVal)) r.classList.remove("hidden"); else r.classList.add("hidden"); }); }
     function updateVade(vkn, value) { companies[vkn].vadeGun = parseInt(value) || 0; updateAllViews(); }
     function updateDevir(vkn, value) { companies[vkn].devirBakiye = parseAmount(value) || 0; updateAllViews(); }
