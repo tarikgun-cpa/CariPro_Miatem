@@ -1525,6 +1525,7 @@
         // Ağır tablo çizimlerini saniyede 1 kereye kısıtla (Yazı yazarken kasmasını engeller)
         clearTimeout(renderTimeout);
         renderTimeout = setTimeout(() => {
+            try { renderMarquee(); } catch(e) {}
             try { renderDashboard(); } catch(e) {}
             try { renderCariTable(); } catch(e) {}
             try { renderSimpleAnalytics(); } catch(e) {}
@@ -1532,11 +1533,12 @@
             try { renderCancelledTable(); } catch(e) {}
             try { filterFirma(); filterCariListe(); } catch(e) {}
             
-            // Sekmeler görünür değilse bile arka planda çizmeyi engelle (Ciddi performans sağlar)
+            // Sekmeler
             try { renderPersonnelTable(); } catch(e) {}
             try { renderUninvoiced(); renderAgenda(); } catch(e) {}
             try { renderStokAll(); } catch(e) {}
-        }, 300); // 300ms gecikme ile ekran donmalarını önler
+            try { renderInvoiceList(); } catch(e) {} // EKSİK OLAN KOMUT EKLENDİ
+        }, 300); 
     }
 
     function generateId() { return Math.random().toString(36).substr(2, 9); }
