@@ -546,8 +546,20 @@
                 <div class="col-md-6"><div class="card summary-card bg-primary text-center h-100" style="background: linear-gradient(135deg, #4e73df, #224abe);"><h6><i class="fas fa-clock"></i> GÜNCEL ALACAKLAR</h6><h2 id="dashTotalNotDue" class="fw-bold mb-0">0,00 ₺</h2></div></div>
             </div>
             <div class="row">
-                <div class="col-md-6 border-end border-2 pe-4"><h5 class="text-danger fw-bold border-bottom pb-2 mb-3"><i class="fas fa-fire"></i> Kırmızı Bölge (Gecikenler)</h5><div class="row g-2" id="overdueContainer"></div></div>
-                <div class="col-md-6 ps-4"><h5 class="text-primary fw-bold border-bottom pb-2 mb-3"><i class="fas fa-shield-alt"></i> Güvenli Bölge (Vadesi Gelmemişler)</h5><div class="row g-2" id="notDueContainer"></div></div>
+                <div class="col-md-6 border-end border-2 pe-4">
+                    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                        <h5 class="text-danger fw-bold mb-0"><i class="fas fa-fire"></i> Kırmızı Bölge (Gecikenler)</h5>
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-bold shadow-sm no-print" onclick="printVadeList('overdue')"><i class="fas fa-print"></i> Yazdır</button>
+                    </div>
+                    <div class="row g-2" id="overdueContainer"></div>
+                </div>
+                <div class="col-md-6 ps-4">
+                    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                        <h5 class="text-primary fw-bold mb-0"><i class="fas fa-shield-alt"></i> Güvenli Bölge (Vadesi Gelmemişler)</h5>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-bold shadow-sm no-print" onclick="printVadeList('notdue')"><i class="fas fa-print"></i> Yazdır</button>
+                    </div>
+                    <div class="row g-2" id="notDueContainer"></div>
+                </div>
             </div>
         </div>
 
@@ -1149,6 +1161,19 @@
             <div class="col-4">
                 <h6 class="text-muted fw-bold mb-1">Kalan Güncel Bakiye:</h6>
                 <h4 class="fw-bold mb-0" id="ekstreBakiyeText"><span id="ekstreBakiye">0,00</span> <small>₺</small></h4>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 bg-white p-2 px-3 mb-3 rounded border shadow-sm no-print">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="small fw-bold text-secondary"><i class="fas fa-calendar-alt text-primary"></i> Tarih Aralığı:</span>
+                <input type="date" id="ekstreBasTarih" class="form-control form-control-sm" style="width: auto;" onchange="renderEkstreTable()">
+                <span class="text-muted small fw-bold">-</span>
+                <input type="date" id="ekstreBitTarih" class="form-control form-control-sm" style="width: auto;" onchange="renderEkstreTable()">
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span id="ekstreFilterInfo" class="badge bg-info text-white d-none"></span>
+                <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="clearEkstreFilter()"><i class="fas fa-undo"></i> Tümünü Göster</button>
             </div>
         </div>
 
@@ -2898,6 +2923,9 @@ function generateAIReport() {
     function updateVade(vkn, value) { companies[vkn].vadeGun = parseInt(value) || 0; updateAllViews(); }
     function updateDevir(vkn, value) { companies[vkn].devirBakiye = parseAmount(value) || 0; updateAllViews(); }
 
+    let cachedOverdueFirms = [];
+    let cachedNotDueFirms = [];
+
     function renderSimpleAnalytics() {
         let totalOverdue = 0; let totalNotDue = 0; let overdueFirms = []; let notDueFirms = []; let today = new Date();
         for (let vkn in companies) {
@@ -2911,14 +2939,98 @@ function generateAIReport() {
                 if (paymentRemaining >= invRem) { paymentRemaining -= invRem; invRem = 0; } else if (paymentRemaining > 0) { invRem -= paymentRemaining; paymentRemaining = 0; }
                 if (invRem > 0) { let daysOld = Math.floor((today - inv.realDateObj) / (1000 * 60 * 60 * 24)); if (daysOld > vadeGunu) { compOverdue += invRem; } else { compNotDue += invRem; } }
             });
-            if (compOverdue > 0) { totalOverdue += compOverdue; overdueFirms.push({ unvan: c.unvan, amount: compOverdue, vkn: vkn }); }
-            if (compNotDue > 0) { totalNotDue += compNotDue; notDueFirms.push({ unvan: c.unvan, amount: compNotDue, vkn: vkn }); }
+            if (compOverdue > 0) { totalOverdue += compOverdue; overdueFirms.push({ unvan: c.unvan, amount: compOverdue, vkn: vkn, vade: vadeGunu }); }
+            if (compNotDue > 0) { totalNotDue += compNotDue; notDueFirms.push({ unvan: c.unvan, amount: compNotDue, vkn: vkn, vade: vadeGunu }); }
         }
-        document.getElementById("dashTotalOverdue").innerText = formatMoney(totalOverdue) + " ₺"; document.getElementById("dashTotalNotDue").innerText = formatMoney(totalNotDue) + " ₺";
-        let overHtml = ""; overdueFirms.sort((a,b) => b.amount - a.amount).forEach(f => { overHtml += `<div class="col-xl-6 col-sm-12"><div class="card p-2 border-danger border-start border-4 shadow-sm" style="cursor:pointer;" onclick="openEkstre('${f.vkn}')"><div class="text-truncate fw-bold text-dark" style="font-size:0.85rem;" title="${f.unvan}">${f.unvan}</div><div class="text-danger fw-bold">${formatMoney(f.amount)} ₺</div></div></div>`; });
-        if (!overHtml) overHtml = `<div class="col-12"><div class="alert alert-success w-100 py-2">Mükemmel! Gecikmiş alacak bulunmuyor.</div></div>`; document.getElementById("overdueContainer").innerHTML = overHtml;
-        let notDueHtml = ""; notDueFirms.sort((a,b) => b.amount - a.amount).forEach(f => { notDueHtml += `<div class="col-xl-6 col-sm-12"><div class="card p-2 border-primary border-start border-4 shadow-sm" style="cursor:pointer;" onclick="openEkstre('${f.vkn}')"><div class="text-truncate fw-bold text-dark" style="font-size:0.85rem;" title="${f.unvan}">${f.unvan}</div><div class="text-primary fw-bold">${formatMoney(f.amount)} ₺</div></div></div>`; });
-        if (!notDueHtml) notDueHtml = `<div class="col-12"><div class="alert alert-light border w-100 py-2">Vadesi beklenen güncel borç bulunmuyor.</div></div>`; document.getElementById("notDueContainer").innerHTML = notDueHtml;
+        
+        overdueFirms.sort((a,b) => b.amount - a.amount);
+        notDueFirms.sort((a,b) => b.amount - a.amount);
+        cachedOverdueFirms = overdueFirms;
+        cachedNotDueFirms = notDueFirms;
+
+        document.getElementById("dashTotalOverdue").innerText = formatMoney(totalOverdue) + " ₺";
+        document.getElementById("dashTotalNotDue").innerText = formatMoney(totalNotDue) + " ₺";
+
+        let overHtml = overdueFirms.map(f => `<div class="col-xl-6 col-sm-12"><div class="card p-2 border-danger border-start border-4 shadow-sm" style="cursor:pointer;" onclick="openEkstre('${f.vkn}')"><div class="text-truncate fw-bold text-dark" style="font-size:0.85rem;" title="${f.unvan}">${f.unvan}</div><div class="text-danger fw-bold">${formatMoney(f.amount)} ₺</div></div></div>`).join("");
+        document.getElementById("overdueContainer").innerHTML = overHtml || `<div class="col-12"><div class="alert alert-success w-100 py-2">Mükemmel! Gecikmiş alacak bulunmuyor.</div></div>`;
+
+        let notDueHtml = notDueFirms.map(f => `<div class="col-xl-6 col-sm-12"><div class="card p-2 border-primary border-start border-4 shadow-sm" style="cursor:pointer;" onclick="openEkstre('${f.vkn}')"><div class="text-truncate fw-bold text-dark" style="font-size:0.85rem;" title="${f.unvan}">${f.unvan}</div><div class="text-primary fw-bold">${formatMoney(f.amount)} ₺</div></div></div>`).join("");
+        document.getElementById("notDueContainer").innerHTML = notDueHtml || `<div class="col-12"><div class="alert alert-light border w-100 py-2">Vadesi beklenen güncel borç bulunmuyor.</div></div>`;
+    }
+
+    function printVadeList(type) {
+        const isOverdue = type === 'overdue';
+        const list = isOverdue ? cachedOverdueFirms : cachedNotDueFirms;
+        const title = isOverdue ? "GECİKMİŞ ALACAKLAR LİSTESİ (KIRMIZI BÖLGE)" : "GÜNCEL ALACAKLAR LİSTESİ (VADESİ GELMEMİŞLER)";
+        const accentColor = isOverdue ? "#dc3545" : "#4e73df";
+
+        if (list.length === 0) {
+            alert("Yazdırılacak kayıt bulunamadı.");
+            return;
+        }
+
+        let total = 0;
+        let rowsHtml = list.map((f, index) => {
+            total += f.amount;
+            return `<tr style="border-bottom: 1px solid #dee2e6;">
+                <td style="text-align:center; color:#666;">${index + 1}</td>
+                <td><b>${f.unvan}</b></td>
+                <td style="text-align:center;">${f.vade} Gün</td>
+                <td style="text-align:right; font-weight:bold; color:${accentColor}; white-space:nowrap;">${formatMoney(f.amount)} ₺</td>
+            </tr>`;
+        }).join("");
+
+        let html = `
+        <!DOCTYPE html>
+        <html lang="tr">
+        <head>
+            <meta charset="UTF-8">
+            <title>${title}</title>
+            <style>
+                body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 20px; color: #333; background: #fff; }
+                .container { max-width: 850px; margin: 0 auto; }
+                .no-print { text-align: center; margin-bottom: 20px; }
+                .no-print button { background: ${accentColor}; color: #fff; border: none; padding: 10px 22px; font-size: 15px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+                .header { text-align: center; border-bottom: 2px solid ${accentColor}; padding-bottom: 15px; margin-bottom: 20px; }
+                .header h2 { margin: 8px 0 4px 0; color: ${accentColor}; font-size: 20px; }
+                table { width: 100%; border-collapse: collapse; font-size: 14px; }
+                th, td { padding: 9px 10px; border: 1px solid #dee2e6; }
+                th { background: #f8f9fa; text-align: left; border-bottom: 2px solid #cbd5e1; }
+                @media print { .no-print { display: none !important; } body { padding: 0; } @page { margin: 1cm; size: A4 portrait; } }
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="no-print"><button onclick="window.print()">🖨️ Listeyi Yazdır</button></div>
+                <div class="header">
+                    <img src="https://miatem.com.tr/img/logo.png" alt="MİATEM" height="65">
+                    <h2>${title}</h2>
+                    <div style="color:#6c757d; font-size:13px; font-weight:bold;">Rapor Tarihi: ${new Date().toLocaleDateString('tr-TR')}</div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:45px; text-align:center;">#</th>
+                            <th>Firma Ünvanı</th>
+                            <th style="width:90px; text-align:center;">Vade</th>
+                            <th style="width:150px; text-align:right;">Tutar (₺)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHtml}
+                        <tr style="background:#f1f5f9; font-size:15px;">
+                            <td colspan="3" style="text-align:right; font-weight:bold;">GENEL TOPLAM:</td>
+                            <td style="text-align:right; font-weight:bold; color:${accentColor}; white-space:nowrap;">${formatMoney(total)} ₺</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </body>
+        </html>`;
+
+        let w = window.open('', '_blank');
+        w.document.write(html);
+        w.document.close();
     }
 // Manuel Fatura Modalı Açıldığında Cari Listesini Doldur
     document.addEventListener('DOMContentLoaded', function () {
@@ -3504,10 +3616,13 @@ function detectPaymentAnomalies(c) {
                     <button onclick="window.print()">🖨️ Ekstreyi Yazdır</button>
                 </div>
                 <div class="header">
-    <img src="https://miatem.com.tr/img/logo.png" alt="Logo" height="70" style="margin-bottom: 10px;">
-    <h2>CARİ HESAP EKSTRESİ</h2>
-    <h3>${unvan}</h3>
-</div>
+                    <img src="https://miatem.com.tr/img/logo.png" alt="Logo" height="70" style="margin-bottom: 10px;">
+                    <h2>CARİ HESAP EKSTRESİ</h2>
+                    <h3>${unvan}</h3>
+                    ${(document.getElementById("ekstreBasTarih").value || document.getElementById("ekstreBitTarih").value)
+                        ? `<div style="margin-top:6px; font-size:13px; color:#555; font-weight:bold;">Dönem: ${document.getElementById("ekstreBasTarih").value ? document.getElementById("ekstreBasTarih").value.split("-").reverse().join(".") : "Başlangıç"} - ${document.getElementById("ekstreBitTarih").value ? document.getElementById("ekstreBitTarih").value.split("-").reverse().join(".") : "Bugün"}</div>`
+                        : ""}
+                </div>
                 <div class="summary-box">
                     <div>
                         <h6>VKN/TCKN</h6>
@@ -3652,58 +3767,123 @@ function printTahsilatMakbuzu(vkn, id) {
 
     const ekstreModal = new bootstrap.Modal(document.getElementById('ekstreModal'));
     function openEkstre(vkn) {
-        currentEkstreVkn = vkn; let c = companies[vkn]; let netBakiye = c.devirBakiye + c.faturaTutar - c.odemeTutar;
-        document.getElementById("ekstreUnvan").innerText = c.unvan; document.getElementById("ekstreVkn").innerText = c.vkn; document.getElementById("ekstreTopFatura").innerText = formatMoney(c.faturaTutar);
-        let bakiyeEl = document.getElementById("ekstreBakiye"); bakiyeEl.innerText = formatMoney(netBakiye); bakiyeEl.className = netBakiye >= 0 ? "text-pastel-danger fw-bold fs-4" : "text-pastel-primary fw-bold fs-4";
-
-        const tbody = document.getElementById("ekstreTableBody"); tbody.innerHTML = ""; let currentBalance = c.devirBakiye || 0;
-        
-        // DÖNEM DEVRİ SATIRI (Yenilendi)
-        if(currentBalance !== 0) { 
-            tbody.innerHTML += `<tr style="background-color: #fff9e6;"><td class="text-muted">Dönem Başı</td><td><span class="badge" style="background-color: #fff3cd !important; color: #856404 !important; border: 1px solid #ffeeba !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-history" style="margin-right:3px;"></i> Devir</span></td><td class="text-start fw-bold">Geçmiş Dönem Bakiyesi</td><td class="text-end text-pastel-danger">${currentBalance > 0 ? formatMoney(currentBalance) : ""}</td><td class="text-end text-pastel-success">${currentBalance < 0 ? formatMoney(Math.abs(currentBalance)) : ""}</td><td class="text-end fw-bold text-dark" style="background-color: #f1f5f9;">${formatMoney(currentBalance)}</td><td class="islem-col"></td></tr>`; 
-        }
-
-        if(c.hareketler && c.hareketler.length > 0) {
-            let sortedHareketler = [...c.hareketler].sort((a,b) => parseTRDate(a.tarih) - parseTRDate(b.tarih));
-            sortedHareketler.forEach(h => {
-                let isFatura = h.tur === "Fatura"; 
-                if (isFatura) currentBalance += h.tutar; else currentBalance -= h.tutar;
-                
-                // YENİ PASTEL ROZET TASARIMLARI
-                let badge = "";
-                if (h.tur === "Fatura") {
-                    badge = `<span class="badge" style="background-color: #fff0f1 !important; color: #dc3545 !important; border: 1px solid #f5c2c7 !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-file-invoice" style="margin-right: 3px;"></i> Fatura</span>`;
-                } else if (h.tur === "Ödeme") {
-                    badge = `<span class="badge" style="background-color: #e8f8f5 !important; color: #198754 !important; border: 1px solid #badbcc !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-wallet" style="margin-right: 3px;"></i> Ödeme</span>`;
-                } else if (h.tur === "İade") {
-                    badge = `<span class="badge" style="background-color: #fff8e6 !important; color: #d97706 !important; border: 1px solid #fde68a !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-undo" style="margin-right: 3px;"></i> İade</span>`;
-                } else {
-                    badge = `<span class="badge" style="background-color: #f8f9fa !important; color: #6c757d !important; border: 1px solid #dee2e6 !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;">${h.tur}</span>`;
-                }
-
-                let borcCol = isFatura ? formatMoney(h.tutar) : ""; 
-                let alacakCol = !isFatura ? formatMoney(h.tutar) : ""; 
-                let bakiyeRenk = currentBalance >= 0 ? "text-pastel-danger" : "text-pastel-primary";
-                
-                let islemCol = "";
-if (!isFatura) {
-    islemCol = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 shadow-sm" title="Ödemeyi İptal Et/Geri Al" onclick="unmatchTransaction('${vkn}', '${h.id}')"><i class="fas fa-times"></i></button>`;
-    
-    // Eğer bu bir nakit tahsilat ise yanına Makbuz Yazdır butonu ekle
-    if (h.aciklama.includes("[NAKİT]")) {
-        islemCol += ` <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 shadow-sm ms-1" title="Tahsilat Makbuzu Yazdır" onclick="printTahsilatMakbuzu('${vkn}', '${h.id}')"><i class="fas fa-print"></i></button>`;
-    }
-} else {
-    islemCol = `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 shadow-sm text-dark" title="Faturayı İptal Et / Çıkar" onclick="cancelFatura('${vkn}', '${h.id}')"><i class="fas fa-ban"></i></button>`;
-}
-                
-                tbody.innerHTML += `<tr><td class="text-muted" style="white-space: nowrap;">${h.tarih}</td><td style="white-space: nowrap;">${badge}</td><td class="text-start"><small>${h.aciklama}</small></td><td class="text-end fw-bold text-pastel-danger">${borcCol}</td><td class="text-end fw-bold text-pastel-success">${alacakCol}</td><td class="text-end fw-bold ${bakiyeRenk}" style="background-color: #f9fafc; border-left: 2px solid #e2e8f0;">${formatMoney(currentBalance)}</td><td class="text-center align-middle islem-col">${islemCol}</td></tr>`;
-            });
-        }
-        document.getElementById("tahsilatFormContainer").classList.add("d-none"); 
+        currentEkstreVkn = vkn;
+        document.getElementById("ekstreBasTarih").value = "";
+        document.getElementById("ekstreBitTarih").value = "";
+        document.getElementById("tahsilatFormContainer").classList.add("d-none");
         document.getElementById("iadeFormContainer").classList.add("d-none");
         document.getElementById("mutabakatFormContainer").classList.add("d-none");
+        renderEkstreTable();
         ekstreModal.show();
+    }
+
+    function clearEkstreFilter() {
+        document.getElementById("ekstreBasTarih").value = "";
+        document.getElementById("ekstreBitTarih").value = "";
+        renderEkstreTable();
+    }
+
+    function renderEkstreTable() {
+        let vkn = currentEkstreVkn;
+        let c = companies[vkn];
+        if (!c) return;
+
+        let basVal = document.getElementById("ekstreBasTarih").value;
+        let bitVal = document.getElementById("ekstreBitTarih").value;
+        let basDate = basVal ? new Date(basVal + "T00:00:00") : null;
+        let bitDate = bitVal ? new Date(bitVal + "T23:59:59") : null;
+
+        document.getElementById("ekstreUnvan").innerText = c.unvan;
+        document.getElementById("ekstreVkn").innerText = c.vkn;
+
+        const tbody = document.getElementById("ekstreTableBody");
+        let rowsHtml = [];
+        let currentBalance = c.devirBakiye || 0;
+        let filteredFaturaTop = 0;
+
+        let sortedHareketler = (c.hareketler && c.hareketler.length > 0)
+            ? [...c.hareketler].sort((a, b) => parseTRDate(a.tarih) - parseTRDate(b.tarih))
+            : [];
+
+        // Başlangıç tarihinden önceki hareketleri devir bakiyesine ekle
+        let visibleHareketler = [];
+        sortedHareketler.forEach(h => {
+            let hDate = parseTRDate(h.tarih);
+            let isFatura = h.tur === "Fatura";
+
+            if (basDate && hDate < basDate) {
+                if (isFatura) currentBalance += h.tutar;
+                else currentBalance -= h.tutar;
+            } else if (bitDate && hDate > bitDate) {
+                // Bitiş tarihinden sonrasını atla
+            } else {
+                visibleHareketler.push(h);
+            }
+        });
+
+        // Devir satırı (Tarih seçiliyse "Tarih Öncesi Devir", değilse "Geçmiş Dönem Bakiyesi")
+        if (currentBalance !== 0 || basDate) {
+            let devirLabel = basDate
+                ? `${basVal.split("-").reverse().join(".")} Öncesi Devir`
+                : "Geçmiş Dönem Bakiyesi";
+            rowsHtml.push(`<tr style="background-color: #fff9e6;"><td class="text-muted">${basDate ? "Devir" : "Dönem Başı"}</td><td><span class="badge" style="background-color: #fff3cd !important; color: #856404 !important; border: 1px solid #ffeeba !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-history" style="margin-right:3px;"></i> Devir</span></td><td class="text-start fw-bold">${devirLabel}</td><td class="text-end text-pastel-danger">${currentBalance > 0 ? formatMoney(currentBalance) : ""}</td><td class="text-end text-pastel-success">${currentBalance < 0 ? formatMoney(Math.abs(currentBalance)) : ""}</td><td class="text-end fw-bold text-dark" style="background-color: #f1f5f9;">${formatMoney(currentBalance)}</td><td class="islem-col"></td></tr>`);
+        }
+
+        visibleHareketler.forEach(h => {
+            let isFatura = h.tur === "Fatura";
+            if (isFatura) {
+                currentBalance += h.tutar;
+                filteredFaturaTop += h.tutar;
+            } else {
+                currentBalance -= h.tutar;
+            }
+
+            let badge = "";
+            if (h.tur === "Fatura") {
+                badge = `<span class="badge" style="background-color: #fff0f1 !important; color: #dc3545 !important; border: 1px solid #f5c2c7 !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-file-invoice" style="margin-right: 3px;"></i> Fatura</span>`;
+            } else if (h.tur === "Ödeme") {
+                badge = `<span class="badge" style="background-color: #e8f8f5 !important; color: #198754 !important; border: 1px solid #badbcc !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-wallet" style="margin-right: 3px;"></i> Ödeme</span>`;
+            } else if (h.tur === "İade") {
+                badge = `<span class="badge" style="background-color: #fff8e6 !important; color: #d97706 !important; border: 1px solid #fde68a !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;"><i class="fas fa-undo" style="margin-right: 3px;"></i> İade</span>`;
+            } else {
+                badge = `<span class="badge" style="background-color: #f8f9fa !important; color: #6c757d !important; border: 1px solid #dee2e6 !important; padding: 4px 8px; border-radius: 6px; font-weight: 600; display: inline-block;">${h.tur}</span>`;
+            }
+
+            let borcCol = isFatura ? formatMoney(h.tutar) : "";
+            let alacakCol = !isFatura ? formatMoney(h.tutar) : "";
+            let bakiyeRenk = currentBalance >= 0 ? "text-pastel-danger" : "text-pastel-primary";
+
+            let islemCol = "";
+            if (!isFatura) {
+                islemCol = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 shadow-sm" title="Ödemeyi İptal Et/Geri Al" onclick="unmatchTransaction('${vkn}', '${h.id}')"><i class="fas fa-times"></i></button>`;
+                if (h.aciklama.includes("[NAKİT]")) {
+                    islemCol += ` <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 shadow-sm ms-1" title="Tahsilat Makbuzu Yazdır" onclick="printTahsilatMakbuzu('${vkn}', '${h.id}')"><i class="fas fa-print"></i></button>`;
+                }
+            } else {
+                islemCol = `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2 shadow-sm text-dark" title="Faturayı İptal Et / Çıkar" onclick="cancelFatura('${vkn}', '${h.id}')"><i class="fas fa-ban"></i></button>`;
+            }
+
+            rowsHtml.push(`<tr><td class="text-muted" style="white-space: nowrap;">${h.tarih}</td><td style="white-space: nowrap;">${badge}</td><td class="text-start"><small>${h.aciklama}</small></td><td class="text-end fw-bold text-pastel-danger">${borcCol}</td><td class="text-end fw-bold text-pastel-success">${alacakCol}</td><td class="text-end fw-bold ${bakiyeRenk}" style="background-color: #f9fafc; border-left: 2px solid #e2e8f0;">${formatMoney(currentBalance)}</td><td class="text-center align-middle islem-col">${islemCol}</td></tr>`);
+        });
+
+        tbody.innerHTML = rowsHtml.join("");
+
+        // Üst özet kutularını (Dönem Faturası ve Dönem Sonu Bakiye) güncelle
+        document.getElementById("ekstreTopFatura").innerText = formatMoney(filteredFaturaTop);
+        let bakiyeEl = document.getElementById("ekstreBakiye");
+        bakiyeEl.innerText = formatMoney(currentBalance);
+        bakiyeEl.className = currentBalance >= 0 ? "text-pastel-danger fw-bold fs-4" : "text-pastel-primary fw-bold fs-4";
+
+        // Filtre bilgi rozeti
+        let infoBadge = document.getElementById("ekstreFilterInfo");
+        if (basVal || bitVal) {
+            let b1 = basVal ? basVal.split("-").reverse().join(".") : "Başlangıç";
+            let b2 = bitVal ? bitVal.split("-").reverse().join(".") : "Bugün";
+            infoBadge.innerText = `${b1} - ${b2} (${visibleHareketler.length} işlem)`;
+            infoBadge.classList.remove("d-none");
+        } else {
+            infoBadge.classList.add("d-none");
+        }
     }
 
     function toggleTahsilatForm() { let container = document.getElementById("tahsilatFormContainer"); container.classList.toggle("d-none"); if(!container.classList.contains("d-none")) { document.getElementById("tahsilatTarih").valueAsDate = new Date(); } }
