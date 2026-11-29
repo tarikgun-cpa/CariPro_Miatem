@@ -1421,48 +1421,62 @@
         logMessage("Sistem ayarları başarıyla güncellendi ve buluta kaydedildi.", "success");
     }
 
-    async function saveToCloud() {
-    if(!auth || !auth.currentUser || !db) return;
-    let ind = document.getElementById("cloudSaveIndicator"); 
-    if(ind) ind.innerHTML = '<i class="fas fa-sync fa-spin text-warning"></i> Buluta Kaydediliyor...';
+    let saveTimeout = null;
+    let lastSavedCache = {};
 
-    try {
-        // 1. Ana Ayarları ve Küçük Listeleri Kaydet
-        await db.collection("MiatemData").doc("MainData").set({
-            unmatchedTransactions: unmatchedTransactions, 
-            cancelledInvoices: cancelledInvoices, 
-            uninvoicedJobs: uninvoicedJobs, 
-            stokKartlari: stokKartlari,
-            stokAlimlari: stokAlimlari,
-            stokSatislari: stokSatislari,
-            agendaPayments: agendaPayments, 
-            globalNotes: globalNotes, // <--- BUNA EKLENECEK
-            periodYear: periodYear, 
-            globalSonBankaTarihi: globalSonBankaTarihi, 
-            globalSonFaturaNo: globalSonFaturaNo, 
-            systemConfig: systemConfig, 
-            sonGuncelleme: firebase.firestore.FieldValue.serverTimestamp()
-        });
+    function saveToCloud() {
+        if(!auth || !auth.currentUser || !db) return;
+        let ind = document.getElementById("cloudSaveIndicator"); 
+        if(ind) ind.innerHTML = '<i class="fas fa-sync fa-spin text-warning"></i> Kayıt Bekliyor...';
 
-        // 2. Firmaları Ayrı Dokümanlar Halinde Kaydet
-        const companyPromises = Object.keys(companies).map(vkn => 
-            db.collection("Companies").doc(vkn).set(companies[vkn])
-        );
+        clearTimeout(saveTimeout);
+        saveTimeout = setTimeout(async () => {
+            if(ind) ind.innerHTML = '<i class="fas fa-sync fa-spin text-warning"></i> Buluta Kaydediliyor...';
+            try {
+                const promises = [];
 
-        // 3. Personelleri Ayrı Dokümanlar Halinde Kaydet
-        const personnelPromises = personnelList.map(p => 
-            db.collection("Personnel").doc(p.id).set(p)
-        );
+                // 1. Ana Veriler (Sadece değiştiyse gönder)
+                const mainDataObj = {
+                    unmatchedTransactions, cancelledInvoices, uninvoicedJobs,
+                    stokKartlari, stokAlimlari, stokSatislari, agendaPayments,
+                    globalNotes, periodYear, globalSonBankaTarihi, globalSonFaturaNo, systemConfig
+                };
+                const mainJson = JSON.stringify(mainDataObj);
+                if (lastSavedCache["MAIN"] !== mainJson) {
+                    promises.push(db.collection("MiatemData").doc("MainData").set({
+                        ...mainDataObj,
+                        sonGuncelleme: firebase.firestore.FieldValue.serverTimestamp()
+                    }).then(() => { lastSavedCache["MAIN"] = mainJson; }));
+                }
 
-        // Hepsini paralel olarak buluta gönder ve bitmesini bekle
-        await Promise.all([...companyPromises, ...personnelPromises]);
+                // 2. Firmalar (Sadece değişen firmayı gönder)
+                Object.keys(companies).forEach(vkn => {
+                    const cJson = JSON.stringify(companies[vkn]);
+                    if (lastSavedCache["C_" + vkn] !== cJson) {
+                        promises.push(db.collection("Companies").doc(vkn).set(companies[vkn]).then(() => {
+                            lastSavedCache["C_" + vkn] = cJson;
+                        }));
+                    }
+                });
 
-        if(ind) ind.innerHTML = '<i class="fas fa-cloud-upload-alt text-success"></i> Buluta Kaydedildi'; 
-    } catch (error) {
-        if(ind) ind.innerHTML = '<i class="fas fa-exclamation-triangle text-danger"></i> Kayıt Hatası!'; 
-        console.error("Buluta kayıt başarısız oldu:", error);
+                // 3. Personeller (Sadece değişen personeli gönder)
+                personnelList.forEach(p => {
+                    const pJson = JSON.stringify(p);
+                    if (lastSavedCache["P_" + p.id] !== pJson) {
+                        promises.push(db.collection("Personnel").doc(p.id).set(p).then(() => {
+                            lastSavedCache["P_" + p.id] = pJson;
+                        }));
+                    }
+                });
+
+                if (promises.length > 0) await Promise.all(promises);
+                if(ind) ind.innerHTML = '<i class="fas fa-cloud-upload-alt text-success"></i> Buluta Kaydedildi'; 
+            } catch (error) {
+                if(ind) ind.innerHTML = '<i class="fas fa-exclamation-triangle text-danger"></i> Kayıt Hatası!'; 
+                console.error("Buluta kayıt başarısız oldu:", error);
+            }
+        }, 1200);
     }
-}
 
     async function loadFromCloud() {
     if(!auth || !auth.currentUser || !db) return;
@@ -2880,7 +2894,7 @@ function generateAIReport() {
         }, 200);
     }
     
-    function filterCariListe() { let inputVal = normalizeText(document.getElementById("cariListeAraInput").value); let rows = document.querySelectorAll(".cari-liste-row"); rows.forEach(r => { let unvan = normalizeText(r.getAttribute("data-unvan")); if(unvan.includes(inputVal)) r.classList.remove("hidden"); else r.classList.add("hidden"); }); }
+    
     function updateVade(vkn, value) { companies[vkn].vadeGun = parseInt(value) || 0; updateAllViews(); }
     function updateDevir(vkn, value) { companies[vkn].devirBakiye = parseAmount(value) || 0; updateAllViews(); }
 
@@ -3203,10 +3217,11 @@ function generateAIReport() {
             let dateA = a.isMissing ? 0 : parseTRDate(a.tarih).getTime();
             let dateB = b.isMissing ? 0 : parseTRDate(b.tarih).getTime();
             return dateB - dateA;
-        }).forEach(inv => {
+        });
+        let rowsHtml = "";
+        allInvoices.forEach(inv => {
             if (inv.isMissing) {
-                // Kayıp / İptal Fatura Satırı
-                tbody.innerHTML += `<tr class="invoice-liste-row ${inv.rowColorClass}" data-search="${inv.fno} iptal atlanmış eksik">
+                rowsHtml += `<tr class="invoice-liste-row ${inv.rowColorClass}" data-search="${inv.fno} iptal atlanmış eksik">
                     <td class="fw-bold">-</td>
                     <td class="fw-bold"><i class="fas ${inv.icon}"></i> ${inv.isIptal ? "İPTAL EDİLMİŞ" : "DİKKAT! EKSİK FATURA"}</td>
                     <td><small class="fw-bold">${inv.fno} - ${inv.statusText}</small></td>
@@ -3214,8 +3229,7 @@ function generateAIReport() {
                     <td class="text-center">-</td>
                 </tr>`;
             } else {
-                // Standart Geçerli Fatura Satırı
-                tbody.innerHTML += `<tr class="invoice-liste-row" data-search="${normalizeText(inv.unvan)} ${normalizeText(inv.aciklama)}">
+                rowsHtml += `<tr class="invoice-liste-row" data-search="${normalizeText(inv.unvan)} ${normalizeText(inv.aciklama)}">
                     <td>${inv.tarih}</td>
                     <td class="fw-bold text-secondary">${inv.unvan}</td>
                     <td><small>${inv.aciklama}</small></td>
@@ -3227,6 +3241,7 @@ function generateAIReport() {
                 </tr>`;
             }
         });
+        tbody.innerHTML = rowsHtml;
     }
 
     function filterInvoiceList() {
@@ -3318,6 +3333,7 @@ function detectPaymentAnomalies(c) {
             return;
         }
 
+        let allBadgesHtml = "";
         cArray.forEach(c => {
             let bakiye = c.devirBakiye + c.faturaTutar - c.odemeTutar;
             c.bakiye = bakiye;
@@ -3326,7 +3342,6 @@ function detectPaymentAnomalies(c) {
             let badgeClass = bakiye >= 0 ? "debt" : "credit";
             let colorText = bakiye >= 0 ? "text-pastel-danger" : "text-pastel-primary";
             
-            // Anomali tespiti ve rozet (Badge)
             let compData = companies[c.vkn];
             let anomalyHtml = detectPaymentAnomalies(compData) 
                 ? `<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger shadow" style="z-index: 5;" title="Yapay Zeka Uyarısı: Fatura tutarı ile ödeme arasında 'sıfır' hatası şüphesi var! (Eksik/Fazla Ödeme)"><i class="fas fa-exclamation"></i><span class="visually-hidden">Uyarı</span></span>` 
@@ -3340,7 +3355,7 @@ function detectPaymentAnomalies(c) {
                 ? `<div class="mt-2"><span class="badge bg-info text-white shadow-sm" style="font-size: 0.65rem;"><i class="fas fa-handshake"></i> Mutabık: ${lastReconDate}</span></div>`
                 : `<div class="mt-2"><span class="badge bg-light text-muted border shadow-sm" style="font-size: 0.65rem;"><i class="fas fa-times-circle"></i> Mutabakat Yok</span></div>`;
 
-            let html = `<div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 firma-card-container position-relative" data-unvan="${c.unvan}" data-mutabik="${isReconciled}">
+            allBadgesHtml += `<div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 firma-card-container position-relative" data-unvan="${c.unvan}" data-mutabik="${isReconciled}">
                 ${anomalyHtml}
                 <div class="company-badge ${badgeClass}" onclick="openEkstre('${c.vkn}')">
                     <div class="text-truncate w-100 mb-1" title="${c.unvan}"><strong style="font-size: 0.85rem; color: #555;">${c.unvan}</strong></div>
@@ -3348,8 +3363,8 @@ function detectPaymentAnomalies(c) {
                     ${reconHtml}
                 </div>
             </div>`;
-            badgeContainer.innerHTML += html;
         });
+        badgeContainer.innerHTML = allBadgesHtml;
         document.getElementById("dashTotalAlacak").innerText = formatMoney(totalAlacak) + " ₺";
     }
         
@@ -3360,9 +3375,10 @@ function detectPaymentAnomalies(c) {
         let thead = document.querySelector("#cariTable thead tr");
         if(thead && !thead.innerHTML.includes("İşlem")) { thead.innerHTML += `<th class="text-center">İşlem</th>`; }
 
+        let allRowsHtml = "";
         cArray.forEach(c => {
             let vkn = c.vkn; let bakiye = c.devirBakiye + c.faturaTutar - c.odemeTutar; let vadeGunu = c.vadeGun !== undefined ? c.vadeGun : 30;
-            let row = `<tr class="cari-liste-row" data-unvan="${c.unvan}">
+            allRowsHtml += `<tr class="cari-liste-row" data-unvan="${c.unvan}">
                 <td class="text-muted small">${c.vkn}</td>
                 <td><strong style="color: #6a82fb; cursor:pointer;" onclick="openEkstre('${vkn}')">${c.unvan}</strong></td>
                 <td><input type="number" class="form-control form-control-sm text-center fw-bold text-primary" value="${vadeGunu}" onblur="updateVade('${vkn}', this.value)" style="width: 70px; border-color:#b8c7f9; background-color:#f8faff;"></td>
@@ -3375,8 +3391,8 @@ function detectPaymentAnomalies(c) {
                     <button class="btn btn-sm btn-outline-danger py-0 px-2 shadow-sm ms-1" onclick="deleteCari('${vkn}')" title="Cariyi Sil"><i class="fas fa-trash"></i></button>
                 </td>
             </tr>`;
-            tbody.innerHTML += row;
         });
+        tbody.innerHTML = allRowsHtml;
     }
 
     function renderUnmatchedTable() {
